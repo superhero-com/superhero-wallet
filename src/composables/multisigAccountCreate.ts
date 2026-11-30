@@ -17,6 +17,7 @@ import type {
   IRawMultisigAccount,
 } from '@/types';
 import { DEFAULT_WAITING_HEIGHT, PROTOCOLS } from '@/constants';
+import { isTransientRequestError } from '@/utils';
 import {
   MULTISIG_CREATION_PHASES,
   MULTISIG_SIMPLE_GA_BYTECODE,
@@ -169,6 +170,19 @@ export function useMultisigAccountCreate() {
     );
   }
 
+  /** A node that does not answer says nothing about the vault: it is asked again a second later */
+  async function askUntilAnswered<T>(request: () => Promise<T>): Promise<T> {
+    try {
+      return await request();
+    } catch (error) {
+      if (!isTransientRequestError(error)) {
+        throw error;
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 1000); });
+      return askUntilAnswered(request);
+    }
+  }
+
   /**
    * Second step of account creation.
    * @throws Error
@@ -187,10 +201,13 @@ export function useMultisigAccountCreate() {
 
     // Send transaction to the chain
     const { txHash } = await aeSdk.api.postTransaction({ tx: rawTx });
-    const pollingResponse = await aeSdk.poll(txHash, { blocks: DEFAULT_WAITING_HEIGHT });
+    // Taken by the node: given up, it would be created again, and paid for again
+    const pollingResponse = await askUntilAnswered(
+      () => aeSdk.poll(txHash, { blocks: DEFAULT_WAITING_HEIGHT }),
+    );
     if (pollingResponse && pollingResponse.blockHeight !== -1) {
       multisigAccountCreationPhase.value = MULTISIG_CREATION_PHASES.deployed;
-      const gaContract = await aeSdk.getAccount(accountId);
+      const gaContract = await askUntilAnswered(() => aeSdk.getAccount(accountId));
       multisigAccountCreationPhase.value = MULTISIG_CREATION_PHASES.created;
 
       const currentDate = dayjs().toISOString();
