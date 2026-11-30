@@ -207,16 +207,13 @@ import {
 } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import {
-  Field,
-  Form,
-  useFormErrors,
-} from 'vee-validate';
+import { Field, Form } from 'vee-validate';
 import { Encoded } from '@aeternity/aepp-sdk';
 
 import type { ICreateMultisigAccount, ObjectValues } from '@/types';
 import { MODAL_ADDRESS_BOOK_ACCOUNT_SELECTOR, PROTOCOLS } from '@/constants';
 import { excludeFalsy } from '@/utils';
+import { ProtocolAdapterFactory } from '@/lib/ProtocolAdapterFactory';
 import { ROUTE_MULTISIG_ACCOUNT } from '@/popup/router/routeNames';
 import {
   useAccounts,
@@ -224,7 +221,6 @@ import {
   useMultisigAccountCreate,
   useMultisigAccounts,
 } from '@/composables';
-import { validateHash } from '@/protocols/aeternity/helpers';
 import {
   MULTISIG_CREATION_PHASES,
   MULTISIG_VAULT_MIN_NUM_OF_SIGNERS,
@@ -281,7 +277,6 @@ export default defineComponent({
 
     const { aeAccountsSelectOptions } = useAccounts();
     const { openDefaultModal, openScanQrModal, openModal } = useModals();
-    const errors = useFormErrors();
 
     const {
       setActiveMultisigAccountId,
@@ -317,9 +312,15 @@ export default defineComponent({
         .filter(excludeFalsy),
     );
 
+    /** The contract takes accounts only: not a name, a contract or a mistyped address */
+    function isSignerAddressValid(address?: string): boolean {
+      return !!address
+        && ProtocolAdapterFactory.getAdapter(PROTOCOLS.aeternity).isAccountAddressValid(address);
+    }
+
     function checkIfSignerAddressDuplicated(signer: ICreateMultisigAccount): boolean {
       return (
-        validateHash(signer.address).valid
+        isSignerAddressValid(signer.address)
         && signersReview.value.filter(({ address }) => (
           signer.address === address)).length >= 2
       );
@@ -328,7 +329,7 @@ export default defineComponent({
     const isValidSigners = computed(
       () => !signersReview.value.filter(
         (signer) => (
-          !validateHash(signer.address).valid
+          !isSignerAddressValid(signer.address)
           || checkIfSignerAddressDuplicated(signer)
         ),
       ).length,
@@ -338,7 +339,6 @@ export default defineComponent({
       () => (
         signersReview.value.length >= MULTISIG_VAULT_MIN_NUM_OF_SIGNERS
         && isValidSigners.value
-        && !errors.value?.length
       ),
     );
 
@@ -404,10 +404,7 @@ export default defineComponent({
 
       if (!scanResult) return;
 
-      const { valid, isName } = validateHash(scanResult);
-
-      // Check if the address is valid and it's not a name
-      if (!(valid && !isName)) {
+      if (!isSignerAddressValid(scanResult)) {
         openDefaultModal({
           title: t('modals.invalid-qr-code.msg'),
           icon: 'critical',
