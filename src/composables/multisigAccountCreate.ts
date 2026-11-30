@@ -35,6 +35,8 @@ import { useBalances } from './balances';
 const pendingMultisigCreationTxs = ref<Record<string, IRawMultisigAccount>>({});
 const multisigAccountCreationPhase = ref<IMultisigCreationPhase>(null);
 const notEnoughBalanceToCreateMultisig = ref<boolean>(false);
+/** Counts the signings by the paying account: only the last one counts */
+let lastCreationSigning = 0;
 
 export function useMultisigAccountCreate() {
   const { getDryAeSdk, getAeSdk } = useAeSdk();
@@ -129,8 +131,8 @@ export function useMultisigAccountCreate() {
   }
 
   /**
-   * First step of creating the multisig account
-   * Prepare multisig account creation transaction
+   * Has the paying account sign the creation that `prepareVaultCreationAttachTx` prepared.
+   * Only the last call counts: an earlier one still running ends without effect, even if it fails.
    */
   async function prepareVaultCreationRawTx(
     payerId: AccountAddress,
@@ -141,17 +143,36 @@ export function useMultisigAccountCreate() {
       throw Error(`GA Attach Tx not found for account ${accountId}, Prepare attach transaction first`);
     }
 
-    const aeSdk = await getAeSdk();
-    const paidTx = await aeSdk.signTransaction(
-      await aeSdk.buildTx({
-        tag: Tag.PayingForTx,
-        payerId: payerId as Encoded.AccountAddress,
-        tx: signedAttachTx,
-      }),
-      {
-        fromAccount: payerId,
-      } as any,
-    );
+    // Not to be created until the account picked last has signed
+    lastCreationSigning += 1;
+    const signing = lastCreationSigning;
+    const isSuperseded = () => signing !== lastCreationSigning;
+    multisigAccountCreationPhase.value = MULTISIG_CREATION_PHASES.prepared;
+    // That was about the account picked before
+    notEnoughBalanceToCreateMultisig.value = false;
+
+    let paidTx: Encoded.Transaction;
+    try {
+      const aeSdk = await getAeSdk();
+      paidTx = await aeSdk.signTransaction(
+        await aeSdk.buildTx({
+          tag: Tag.PayingForTx,
+          payerId: payerId as Encoded.AccountAddress,
+          tx: signedAttachTx,
+        }),
+        {
+          fromAccount: payerId,
+        } as any,
+      );
+    } catch (error) {
+      if (isSuperseded()) {
+        return;
+      }
+      throw error;
+    }
+    if (isSuperseded()) {
+      return;
+    }
 
     pendingMultisigCreationTxs.value[accountId].rawTx = paidTx;
 

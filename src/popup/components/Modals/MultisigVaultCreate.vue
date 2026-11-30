@@ -150,6 +150,7 @@
       :phase="multisigAccountCreationPhase"
       :confirmations-required="preparedVault.confirmationsRequired"
       :account-id="preparedVault.accountId"
+      @error="onReviewError"
     />
 
     <!--
@@ -179,10 +180,7 @@
         <BtnMain
           :text="$t('modals.createMultisigAccount.createMultisigVault')"
           wide
-          :disabled="(
-            multisigAccountCreationPhase !== MULTISIG_CREATION_PHASES.signed
-            || notEnoughBalanceToCreateMultisig
-          )"
+          :disabled="!canConfirmCreation"
           @click="createMultisigAccount"
         />
       </template>
@@ -351,6 +349,13 @@ export default defineComponent({
       ),
     );
 
+    const canConfirmCreation = computed(
+      () => (
+        multisigAccountCreationPhase.value === MULTISIG_CREATION_PHASES.signed
+        && !notEnoughBalanceToCreateMultisig.value
+      ),
+    );
+
     function addNewSigner() {
       signers.value.push({ address: undefined });
     }
@@ -464,7 +469,18 @@ export default defineComponent({
       }
     }
 
+    /** The paying account did not sign: it can be picked again, or another one */
+    function onReviewError(error: any) {
+      // A cancelled signing, as of the AirGap dialog, has no reason
+      if (error) {
+        showCreationError(error);
+      }
+    }
+
     async function createMultisigAccount() {
+      if (!canConfirmCreation.value) {
+        return;
+      }
       currentStep.value = STEPS.processing;
       try {
         const vault = preparedVault.value;
@@ -510,7 +526,6 @@ export default defineComponent({
       AddressBookIcon,
       PlusCircleIcon,
       MULTISIG_VAULT_MIN_NUM_OF_SIGNERS,
-      MULTISIG_CREATION_PHASES,
       PROTOCOLS,
       STEPS,
       preparedVault,
@@ -529,7 +544,9 @@ export default defineComponent({
       signersReview,
       isValidSigners,
       canCreateMultisig,
+      canConfirmCreation,
       openFormStep,
+      onReviewError,
       getErrorMessage,
       openReviewStep,
       createMultisigAccount,
@@ -542,7 +559,6 @@ export default defineComponent({
       navigateToMultisigVault,
       checkIfSignerAddressDuplicated,
       updateSignerFromAddressBook,
-      notEnoughBalanceToCreateMultisig,
     };
   },
 });
