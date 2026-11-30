@@ -145,11 +145,11 @@
       Step 2: Review
     -->
     <MultisigVaultCreateReview
-      v-else-if="currentStep === STEPS.review"
-      :signers="signersReview"
+      v-else-if="currentStep === STEPS.review && preparedVault"
+      :signers="reviewedSigners"
       :phase="multisigAccountCreationPhase"
-      :confirmations-required="confirmationsRequired"
-      :account-id="currentMultisigAccountId"
+      :confirmations-required="preparedVault.confirmationsRequired"
+      :account-id="preparedVault.accountId"
     />
 
     <!--
@@ -299,7 +299,15 @@ export default defineComponent({
 
     const signers = ref<ICreateMultisigAccount[]>([]);
     const confirmationsRequired = ref<number>(MULTISIG_VAULT_MIN_NUM_OF_SIGNERS);
-    const currentMultisigAccountId = ref<Encoded.AccountAddress>();
+    /** What is reviewed and created: the form can still be edited while it is prepared */
+    const preparedVault = ref<{
+      accountId: Encoded.AccountAddress;
+      confirmationsRequired: number;
+      signers: Encoded.AccountAddress[];
+    }>();
+    const reviewedSigners = computed(
+      () => preparedVault.value?.signers.map((address) => ({ address })) ?? [],
+    );
 
     const toPlain = (addr?: string) => (
       (addr && addr.includes(':') ? addr.split(':')[1] : addr) as Encoded.AccountAddress);
@@ -438,11 +446,16 @@ export default defineComponent({
         return;
       }
       isPreparing.value = true;
+      const vault = {
+        confirmationsRequired: confirmationsRequired.value,
+        signers: signersAddressList.value,
+      };
       try {
-        currentMultisigAccountId.value = await prepareVaultCreationAttachTx(
-          confirmationsRequired.value,
-          signersAddressList.value,
+        const accountId = await prepareVaultCreationAttachTx(
+          vault.confirmationsRequired,
+          vault.signers,
         );
+        preparedVault.value = { ...vault, accountId };
         currentStep.value = STEPS.review;
       } catch (error) {
         showCreationError(error);
@@ -454,14 +467,11 @@ export default defineComponent({
     async function createMultisigAccount() {
       currentStep.value = STEPS.processing;
       try {
-        if (!currentMultisigAccountId.value) {
+        const vault = preparedVault.value;
+        if (!vault) {
           throw Error(String(t('multisig.multisigVaultCreationFailed')));
         }
-        await deployMultisigAccount(
-          currentMultisigAccountId.value,
-          confirmationsRequired.value,
-          signersAddressList.value,
-        );
+        await deployMultisigAccount(vault.accountId, vault.confirmationsRequired, vault.signers);
       } catch (error) {
         showCreationError(error);
         currentStep.value = STEPS.form;
@@ -503,7 +513,8 @@ export default defineComponent({
       MULTISIG_CREATION_PHASES,
       PROTOCOLS,
       STEPS,
-      currentMultisigAccountId,
+      preparedVault,
+      reviewedSigners,
       aeAccountsSelectOptions,
       multisigAccount,
       multisigAccountCreationPhase,
