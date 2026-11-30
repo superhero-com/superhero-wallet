@@ -354,7 +354,13 @@ export default defineComponent({
       signers.value[index].address = undefined;
     }
 
-    function updateSigner(index: number, address: Encoded.AccountAddress) {
+    function updateSigner(index: number, address?: Encoded.AccountAddress) {
+      // The field repeats its value when its text is emptied, as on taking an address.
+      // Inside a `Field` that is still the value from before: none.
+      if (!address) {
+        return;
+      }
+
       // Check if signer address already added
       if (
         signers.value.find((signer) => signer.address === address)
