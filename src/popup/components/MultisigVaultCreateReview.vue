@@ -8,8 +8,9 @@
     <DetailsItem :label="$t('multisig.creatingAccount')">
       <template #value>
         <AccountSelector
-          v-model="creatorAddress"
+          :model-value="creatorAddress"
           :options="aeAccountsSelectOptions"
+          @update:model-value="pickCreator"
         />
         <i18n-t
           v-if="notEnoughBalanceToCreateMultisig"
@@ -96,7 +97,6 @@ import {
   defineComponent,
   PropType,
   ref,
-  watch,
 } from 'vue';
 import { Encoded } from '@aeternity/aepp-sdk';
 
@@ -107,7 +107,7 @@ import type {
   IMultisigCreationPhase,
 } from '@/types';
 import { MODAL_CONSENSUS_INFO, PROTOCOLS } from '@/constants';
-import { AE_SYMBOL } from '@/protocols/aeternity/config';
+import { AE_SYMBOL, MULTISIG_CREATION_PHASES } from '@/protocols/aeternity/config';
 import { handleUnknownError } from '@/utils';
 import {
   useAccounts,
@@ -143,7 +143,8 @@ export default defineComponent({
     confirmationsRequired: { type: Number, required: true },
     accountId: { type: String as PropType<Encoded.AccountAddress>, required: true },
   },
-  setup(props) {
+  emits: ['error'],
+  setup(props, { emit }) {
     const { aeAccounts, aeAccountsSelectOptions, isLocalAccountAddress } = useAccounts();
     const {
       multisigAccountCreationFee,
@@ -169,29 +170,43 @@ export default defineComponent({
         .multisigAccountCreationEncodedCallData,
     );
 
-    watch(creatorAddress, async (val, oldVal) => {
-      if (val !== oldVal) {
-        creatorAccountFetched.value = undefined;
-        const aeSdk = await getAeSdk();
-        try {
-          const rawAccount = await aeSdk.api.getAccountByPubkey(val);
-          creatorAccountFetched.value = {
-            ...rawAccount,
-            balance: rawAccount.balance.toString(),
-          };
-        } catch (error) {
-          handleUnknownError(error);
-          creatorAccountFetched.value = {
-            balance: '0',
-            id: val,
-            kind: 'basic',
-            nonce: 0,
-            payable: false,
-          };
-        }
-        await prepareVaultCreationRawTx(val, props.accountId);
+    async function signBy(address: AccountAddress) {
+      creatorAccountFetched.value = undefined;
+      // Started first: the vault cannot be created until this account has signed
+      prepareVaultCreationRawTx(address, props.accountId).catch((error) => emit('error', error));
+      const aeSdk = await getAeSdk();
+      let account: IAccountFetched;
+      try {
+        const rawAccount = await aeSdk.api.getAccountByPubkey(address);
+        account = {
+          ...rawAccount,
+          balance: rawAccount.balance.toString(),
+        };
+      } catch (error) {
+        handleUnknownError(error);
+        account = {
+          balance: '0',
+          id: address,
+          kind: 'basic',
+          nonce: 0,
+          payable: false,
+        };
       }
-    }, { immediate: true });
+      // Another account may have been picked meanwhile
+      if (address === creatorAddress.value) {
+        creatorAccountFetched.value = account;
+      }
+    }
+
+    /** Picked again, an account that has not signed is asked again: its device may be at hand */
+    function pickCreator(address: AccountAddress) {
+      if (address !== creatorAddress.value || props.phase !== MULTISIG_CREATION_PHASES.signed) {
+        creatorAddress.value = address;
+        signBy(address);
+      }
+    }
+
+    signBy(creatorAddress.value);
 
     function openConsensusInfoModal() {
       openModal(MODAL_CONSENSUS_INFO);
@@ -208,6 +223,7 @@ export default defineComponent({
       callData,
       notEnoughBalanceToCreateMultisig,
       openConsensusInfoModal,
+      pickCreator,
       PROTOCOLS,
     };
   },
