@@ -167,8 +167,8 @@
       <BtnMain
         v-if="currentStep === STEPS.form"
         :text="$t('modals.createMultisigAccount.btnText')"
-        :disabled="!canCreateMultisig"
-        @click.once="openReviewStep"
+        :disabled="!canCreateMultisig || isPreparing"
+        @click="openReviewStep"
       />
       <template v-else-if="currentStep === STEPS.review">
         <BtnMain
@@ -295,6 +295,7 @@ export default defineComponent({
     } = useMultisigAccountCreate();
 
     const currentStep = ref<Step>(STEPS.form);
+    const isPreparing = ref(false);
 
     const signers = ref<ICreateMultisigAccount[]>([]);
     const confirmationsRequired = ref<number>(MULTISIG_VAULT_MIN_NUM_OF_SIGNERS);
@@ -423,12 +424,31 @@ export default defineComponent({
       currentStep.value = STEPS.form;
     }
 
+    function showCreationError(error: any) {
+      Logger.write({
+        title: t('multisig.multisigVaultCreationFailed'),
+        message: error?.message || t('modals.transaction-failed.msg'),
+        type: 'api-response',
+        modal: true,
+      });
+    }
+
     async function openReviewStep() {
-      currentMultisigAccountId.value = await prepareVaultCreationAttachTx(
-        confirmationsRequired.value,
-        signersAddressList.value,
-      );
-      currentStep.value = STEPS.review;
+      if (!canCreateMultisig.value || isPreparing.value) {
+        return;
+      }
+      isPreparing.value = true;
+      try {
+        currentMultisigAccountId.value = await prepareVaultCreationAttachTx(
+          confirmationsRequired.value,
+          signersAddressList.value,
+        );
+        currentStep.value = STEPS.review;
+      } catch (error) {
+        showCreationError(error);
+      } finally {
+        isPreparing.value = false;
+      }
     }
 
     async function createMultisigAccount() {
@@ -442,13 +462,8 @@ export default defineComponent({
           confirmationsRequired.value,
           signersAddressList.value,
         );
-      } catch (error: any) {
-        Logger.write({
-          title: t('multisig.multisigVaultCreationFailed'),
-          message: error?.details?.reason || '',
-          type: 'api-response',
-          modal: true,
-        });
+      } catch (error) {
+        showCreationError(error);
         currentStep.value = STEPS.form;
       }
     }
@@ -497,6 +512,7 @@ export default defineComponent({
       isMultisigAccountAccessible,
       isMultisigAccountCreated,
       currentStep,
+      isPreparing,
       confirmationsRequired,
       signers,
       signersReview,
