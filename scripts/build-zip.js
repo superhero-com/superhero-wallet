@@ -114,6 +114,7 @@ const main = async () => {
     { type: 'dir', src: path.join(__dirname, '../tests'), dest: 'tests' },
     { type: 'file', src: path.join(__dirname, '../package.json'), dest: 'package.json' },
     { type: 'file', src: path.join(__dirname, '../package-lock.json'), dest: 'package-lock.json' },
+    { type: 'file', src: path.join(__dirname, '../.nvmrc'), dest: '.nvmrc' },
     // Applied by `npm ci`, some change bundled code
     { type: 'dir', src: path.join(__dirname, '../patches'), dest: 'patches' },
     { type: 'dir', src: path.join(__dirname, '../build'), dest: 'build' },

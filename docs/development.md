@@ -1,6 +1,6 @@
 # Developing Superhero Wallet
 
-Use the latest Node.js 22.x release and its bundled npm to match CI. From the repository root, install the locked dependencies and start the web wallet.
+Use the latest Node.js 26.x release ([`.nvmrc`](../.nvmrc)) and its bundled npm to match CI. From the repository root, install the locked dependencies and start the web wallet.
 
 ```sh
 npm ci

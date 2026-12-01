@@ -36,7 +36,7 @@ jobs:
             package-lock.json
       - uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version-file: .nvmrc
       - uses: actions/cache@v6
         with:
           path: ~/.npm

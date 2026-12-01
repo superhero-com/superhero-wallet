@@ -18,7 +18,7 @@ For a released version, select [its tag](https://github.com/superhero-com/superh
 
 ## Build
 
-With Node.js 22.12 or a later 22.x release installed, run these commands in the repository root to start the web wallet locally.
+With Node.js 26 installed (the version in [`.nvmrc`](.nvmrc)), run these commands in the repository root to start the web wallet locally.
 
 ```sh
 npm ci
