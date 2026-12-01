@@ -51,9 +51,7 @@ let shuttingDown = false;
  * settles when it exits (which, in watch mode, is only on kill/crash). */
 function runStep(step, { watch: stepWatch = false, skipEmptyOutDir = false } = {}) {
   console.info(`\n[build-extension:${browser}] step "${step}"${stepWatch ? ' (watching)' : ''}...`);
-  const args = ['vite', 'build'];
-  if (stepWatch) args.push('--watch');
-  const child = spawn('npx', args, {
+  const child = spawn(`npx vite build${stepWatch ? ' --watch' : ''}`, {
     stdio: 'inherit',
     shell: true,
     env: {

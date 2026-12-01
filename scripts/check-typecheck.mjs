@@ -9,7 +9,7 @@ const {
   stderr,
   status,
   error,
-} = spawnSync('npx', ['vue-tsc', '--noEmit', '-p', 'tsconfig.json'], {
+} = spawnSync('npx vue-tsc --noEmit -p tsconfig.json', {
   encoding: 'utf8',
   shell: true,
 });
