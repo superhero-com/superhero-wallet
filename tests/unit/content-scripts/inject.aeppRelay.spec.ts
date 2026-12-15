@@ -234,6 +234,24 @@ describe('inject.ts aepp relay', () => {
       );
     });
 
+    it('restores discovery after a page closes its session without replaying the request', async () => {
+      const post = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+      await loadInject();
+      postFromPage(toWallet(request));
+      postFromPage(toWallet({ jsonrpc: '2.0', method: 'connection.close' }));
+      injectPort().close();
+      expect(ports).toHaveLength(2);
+      expect(ports[1].postMessage).not.toHaveBeenCalled();
+      const announcement = { jsonrpc: '2.0', method: 'connection.announcePresence' };
+      injectPort().receive(announcement);
+      expect(post).not.toHaveBeenCalled();
+      ports[1].receive(announcement);
+      expect(post).toHaveBeenCalledTimes(1);
+      postFromPage(toWallet(request));
+      expect(ports[1].postMessage).toHaveBeenCalledExactlyOnceWith(request);
+      expect(injectPort().postMessage).toHaveBeenCalledTimes(2);
+    });
+
     it('stops forwarding once the wallet disconnects', async () => {
       await loadInject();
       startSdkRelay();

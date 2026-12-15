@@ -138,6 +138,7 @@ const runContentScript = () => {
     /** Whether the page talked to the wallet, which keeps a session per port */
     let isUsed = false;
     let isEnteringCache = false;
+    let sessionClosing = false;
     function connect() {
       try {
         port = browser.runtime.connect();
@@ -147,11 +148,19 @@ const runContentScript = () => {
         pageListeners.abort();
         return;
       }
+      const current = port;
       port.onMessage.addListener((message) => {
+        if (pageListeners.signal.aborted || current !== port) return;
         window.postMessage({ type: 'to_aepp', data: message }, window.origin);
       });
       // A port this script closed itself is not told
-      port.onDisconnect.addListener(() => pageListeners.abort());
+      port.onDisconnect.addListener(() => {
+        if (pageListeners.signal.aborted || (port && current !== port)) return;
+        pageListeners.abort();
+        // The SDK ends a rejected subscription by closing its session. Reopen
+        // discovery only for an explicit close, never replay a page request.
+        if (sessionClosing && !isEnteringCache) relayAeppMessages();
+      });
     }
     function onPageMessage({ data, origin, source }: MessageEvent) {
       if ((data?.jsonrpc ?? data?.data?.jsonrpc) !== '2.0') return;
@@ -159,7 +168,9 @@ const runContentScript = () => {
       if (data.type != null && data.type !== 'to_waellet') return;
       isUsed = true;
       if (!port) connect();
-      port?.postMessage(data.type != null ? data.data : data);
+      const message = data.type != null ? data.data : data;
+      if (message?.method === 'connection.close') sessionClosing = true;
+      port?.postMessage(message);
     }
     // Chrome closes the ports of a page it keeps in the back/forward cache, without telling
     // this script. Firefox keeps them open.
