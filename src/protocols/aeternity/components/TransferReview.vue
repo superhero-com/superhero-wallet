@@ -228,10 +228,12 @@ import {
   aeToAettos,
   aettosToAe,
   fetchAccountNextNonce,
+  type AeNextNonceStrategy,
 } from '@/protocols/aeternity/helpers';
 import {
   getAdjustedTransferTotal,
   getNonceWarningMessageKey,
+  resolveSendNonce,
 } from '@/protocols/aeternity/helpers/transferReview';
 import ZeitTokenACI from '@/protocols/aeternity/aci/FungibleTokenFullACI.json';
 
@@ -292,9 +294,13 @@ export default defineComponent({
 
     const qrCodeGenerator = ref<InstanceType<typeof TransferQRCodeGenerator>>();
     const loading = ref<boolean>(false);
+    const isSubmitting = ref<boolean>(false);
     const feeInput = ref(new BigNumber(props.transferData.fee || 0).toFixed());
     const nonceInput = ref(props.transferData.nonce?.toString() || '');
     const currentAccountNonce = ref<number | null>(props.transferData.nonce ?? null);
+    // A nonce passed together with the transfer was chosen outside this screen
+    // (or by an earlier visit to it) and has to survive the next submit.
+    const isNonceManuallyEdited = ref<boolean>(props.transferData.nonce != null);
 
     const recipientsCount = computed(() => (props.transferData.addresses?.length || 1));
     const isAdvancedSettingsAvailable = computed(() => (
@@ -432,7 +438,11 @@ export default defineComponent({
 
       const nextFee = selectedFee.value.toFixed();
       const currentFee = new BigNumber(props.transferData.fee || 0).toFixed();
-      const nextNonce = parsedNonce.value ?? undefined;
+      // An automatic nonce is resolved again at submit time, so it must not be
+      // persisted into the transfer data and reused as if the user had chosen it.
+      const nextNonce = isNonceManuallyEdited.value
+        ? parsedNonce.value ?? undefined
+        : undefined;
       const currentNonce = props.transferData.nonce;
       const nextTotal = adjustedTotal.value ?? undefined;
       const currentTotal = props.transferData.total;
@@ -445,7 +455,10 @@ export default defineComponent({
         return;
       }
 
-      emit('update:transferData', displayTransferData.value);
+      emit('update:transferData', {
+        ...displayTransferData.value,
+        nonce: nextNonce,
+      });
     }
 
     function handleFeeInput(value: string) {
@@ -454,17 +467,19 @@ export default defineComponent({
 
     function handleNonceInput(value: string) {
       nonceInput.value = value;
+      isNonceManuallyEdited.value = true;
     }
 
     function copyQrCode() {
       qrCodeGenerator.value?.copyAsSingleQR();
     }
 
-    async function fetchCurrentAccountNonce() {
+    async function fetchCurrentAccountNonce(strategy: AeNextNonceStrategy = 'continuity') {
       const aeSdk = await getAeSdk();
       return fetchAccountNextNonce(
         aeSdk.api,
         activeAccount.value.address as Encoded.AccountAddress,
+        strategy,
       );
     }
 
@@ -683,7 +698,7 @@ export default defineComponent({
     }
 
     async function submit(): Promise<void> {
-      if (hasAdvancedSettingsError.value) {
+      if (isSubmitting.value || hasAdvancedSettingsError.value) {
         return;
       }
 
@@ -709,45 +724,69 @@ export default defineComponent({
         ? aeToAettos(amountRaw)
         : toShiftedBigNumber(amountRaw, selectedAsset.decimals!);
 
-      if (props.isMultisig) {
-        await proposeMultisigTransaction();
-      } else if (props.isAddressUrl) {
-        await sendTip({
-          amount,
-          amountRaw,
-          recipient: recipients[0],
-          selectedAsset,
-          note,
-        });
-      } else {
-        let lastHash;
-        // Fees are whole aettos; rounding down keeps the total within the entered fee.
-        const customFee = effectiveTransferData.fee
-          ? new BigNumber(aeToAettos(effectiveTransferData.fee))
-            .dividedToIntegerBy(recipients.length || 1)
-            .toFixed()
-          : undefined;
-        let currentNonce = effectiveTransferData.nonce || await fetchCurrentAccountNonce();
-        // eslint-disable-next-line no-restricted-syntax
-        for (const recipient of recipients) {
-          // eslint-disable-next-line no-await-in-loop
-          const hash = await transfer({
+      isSubmitting.value = true;
+      try {
+        if (props.isMultisig) {
+          await proposeMultisigTransaction();
+        } else if (props.isAddressUrl) {
+          await sendTip({
             amount,
-            recipient,
+            amountRaw,
+            recipient: recipients[0],
             selectedAsset,
-            nonce: currentNonce,
-            fee: customFee,
+            note,
           });
-          // A later nonce would stay pending until the gap is filled by a retry.
-          if (!hash) {
-            break;
+        } else {
+          let lastHash;
+          // Fees are whole aettos; rounding down keeps the total within the entered fee.
+          const customFee = effectiveTransferData.fee
+            ? new BigNumber(aeToAettos(effectiveTransferData.fee))
+              .dividedToIntegerBy(recipients.length || 1)
+              .toFixed()
+            : undefined;
+          let currentNonce: number;
+          try {
+            // Resolved at submit time, not at mount: the review can stay open
+            // while other transfers are sent, and a nonce cached then may
+            // already belong to another transaction.
+            currentNonce = await resolveSendNonce({
+              isManual: isNonceManuallyEdited.value,
+              manualNonce: parsedNonce.value,
+              recipientsCount: recipients.length,
+              fetchNextNonce: fetchCurrentAccountNonce,
+            });
+          } catch (error: any) {
+            await openTransactionFailedModal(error.message);
+            return;
           }
-          lastHash = hash;
-          currentNonce += 1;
+          if (!isNonceManuallyEdited.value) {
+            // Keep the field and the pending record in sync with what is signed.
+            nonceInput.value = currentNonce.toString();
+            currentAccountNonce.value = currentNonce;
+          }
+          // eslint-disable-next-line no-restricted-syntax
+          for (const recipient of recipients) {
+            // eslint-disable-next-line no-await-in-loop
+            const hash = await transfer({
+              amount,
+              recipient,
+              selectedAsset,
+              nonce: currentNonce,
+              fee: customFee,
+            });
+            // A later nonce would stay pending until the gap is filled by a retry.
+            if (!hash) {
+              break;
+            }
+            lastHash = hash;
+            currentNonce += 1;
+          }
+          if (lastHash) {
+            router.push({ name: homeRouteName.value, query: { latestTxHash: lastHash } });
+          }
         }
-        if (lastHash) {
-          router.push({ name: homeRouteName.value, query: { latestTxHash: lastHash } });
-        }
+      } finally {
+        isSubmitting.value = false;
       }
     }
 
@@ -787,6 +826,7 @@ export default defineComponent({
       AE_CONTRACT_ID,
       gaMetaParams,
       loading,
+      isSubmitting,
       headerTitle,
       headerSubtitle,
       isAdvancedSettingsAvailable,
