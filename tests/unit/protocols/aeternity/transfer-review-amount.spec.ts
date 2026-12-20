@@ -130,6 +130,8 @@ async function acceptTransaction({ tx }: { tx: string }) {
 let postTransaction: ReturnType<typeof vi.spyOn<Node, 'postTransaction'>>;
 let chainNonce = 0;
 let nextNonce = 1;
+/** Nonces the simulated mempool does not hold, between `chainNonce + 1` and `nextNonce`. */
+let mempoolHoles = new Set<number>();
 
 beforeAll(() => {
   vi.spyOn(Node.prototype, 'getStatus').mockResolvedValue({
@@ -185,8 +187,18 @@ beforeAll(() => {
     kind: 'basic',
     payable: true,
   } as any));
-  // Counts the mempool too, unlike the account's nonce.
-  vi.spyOn(Node.prototype, 'getAccountNextNonce').mockImplementation(async () => ({ nextNonce }));
+  // Counts the mempool too, unlike the account's nonce. `continuity` returns the
+  // first hole, `max` the top of the pool plus one, as the real node does.
+  vi.spyOn(Node.prototype, 'getAccountNextNonce').mockImplementation(async (_address, options) => {
+    if (options?.strategy === 'continuity') {
+      let nonce = chainNonce + 1;
+      while (nonce < nextNonce && !mempoolHoles.has(nonce)) {
+        nonce += 1;
+      }
+      return { nextNonce: nonce };
+    }
+    return { nextNonce };
+  });
   postTransaction = vi.spyOn(Node.prototype, 'postTransaction')
     .mockImplementation(acceptTransaction as any);
   vi.spyOn(Logger, 'write').mockResolvedValue(undefined);
@@ -197,6 +209,7 @@ afterAll(() => vi.restoreAllMocks());
 beforeEach(() => {
   chainNonce = 0;
   nextNonce = 1;
+  mempoolHoles = new Set();
   postedTxs.length = 0;
   vi.clearAllMocks();
   // Also drops a failure a test queued but did not reach.
@@ -499,6 +512,63 @@ describe('aeternity TransferReview - several recipients', () => {
     expect(routerPush).toHaveBeenCalledWith(expect.objectContaining({
       query: { latestTxHash: buildTxHash(postedTxs[0]) },
     }));
+  });
+
+  it('fills the first nonce gap instead of building after it', async () => {
+    chainNonce = 4;
+    nextNonce = 7; // The pool holds 6; nonce 5 was dropped.
+    mempoolHoles = new Set([5]);
+
+    const wrapper = mountReview({
+      amount: '1',
+      addresses: [RECIPIENT],
+      fee: new BigNumber('0.00002'),
+    });
+    await flushPromises();
+
+    // The review already shows the missing nonce, not the top of the pool.
+    expect((wrapper.vm as any).nonceInput).toBe('5');
+
+    await (wrapper.vm as any).submit();
+
+    expect(postedSpendTxs().map(({ nonce }) => nonce)).toEqual([5]);
+  });
+
+  it('ignores a second submit while the first is still sending', async () => {
+    chainNonce = 4;
+    nextNonce = 5;
+
+    const wrapper = mountReview({
+      amount: '1',
+      addresses: [RECIPIENT],
+      fee: new BigNumber('0.00002'),
+    });
+    await flushPromises();
+
+    // Two clicks before the first transfer returns must not sign twice.
+    await Promise.all([
+      (wrapper.vm as any).submit(),
+      (wrapper.vm as any).submit(),
+    ]);
+
+    expect(postedSpendTxs()).toHaveLength(1);
+  });
+
+  it('starts a batch after every pooled nonce, not at the gap', async () => {
+    chainNonce = 4;
+    nextNonce = 7; // The pool holds 6; nonce 5 was dropped.
+    mempoolHoles = new Set([5]);
+
+    const wrapper = mountReview({
+      amount: '1',
+      addresses: RECIPIENTS,
+      fee: new BigNumber('0.0002'),
+    });
+    await flushPromises();
+    await (wrapper.vm as any).submit();
+
+    // Starting at 5 would make the second recipient collide with the pooled 6.
+    expect(postedSpendTxs().map(({ nonce }) => nonce)).toEqual([7, 8, 9]);
   });
 
   it('transfers a token to every recipient with the following nonces', async () => {
