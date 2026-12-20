@@ -74,10 +74,10 @@ describe('SignTransaction.vue', () => {
     };
   });
 
-  it('re-points the caller with a nonce that clears the mempool', async () => {
+  it('re-points the caller with the first nonce that continues the account queue', async () => {
     await mountAndSettle();
 
-    expect(getAccountNextNonce).toHaveBeenCalledWith(CALLER);
+    expect(getAccountNextNonce).toHaveBeenCalledWith(CALLER, { strategy: 'continuity' });
     // The chain nonce collides with anything the account still has pending.
     expect(getAccountByPubkey).not.toHaveBeenCalled();
     expect(signTransaction).toHaveBeenCalledWith(`tx_rebuilt:${CALLER}:7`, expect.anything());

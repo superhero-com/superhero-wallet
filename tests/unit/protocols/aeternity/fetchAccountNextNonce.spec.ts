@@ -22,11 +22,19 @@ const apiRejecting = (error: Error) => ({
 });
 
 describe('fetchAccountNextNonce', () => {
-  it('returns the nonce the node reports', async () => {
+  it('returns the nonce the node reports, asking for continuity by default', async () => {
     const api = apiReturning(9);
 
     expect(await fetchAccountNextNonce(api, ADDRESS)).toBe(9);
-    expect(api.getAccountNextNonce).toHaveBeenCalledWith(ADDRESS);
+    // `max` steps over a nonce hole and would keep it open forever.
+    expect(api.getAccountNextNonce).toHaveBeenCalledWith(ADDRESS, { strategy: 'continuity' });
+  });
+
+  it('forwards an explicit strategy', async () => {
+    const api = apiReturning(9);
+
+    expect(await fetchAccountNextNonce(api, ADDRESS, 'max')).toBe(9);
+    expect(api.getAccountNextNonce).toHaveBeenCalledWith(ADDRESS, { strategy: 'max' });
   });
 
   it('falls back to 1 for an account that has never appeared on chain', async () => {

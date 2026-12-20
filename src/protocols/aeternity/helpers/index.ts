@@ -499,15 +499,28 @@ export function canRebuildTransactionForSigner(txBase64: Encoded.Transaction): b
   }
 }
 
+export type AeNextNonceStrategy = 'max' | 'continuity';
+
 /**
  * Mempool-aware next nonce for `address`. The node 404s for an account that has
  * never appeared on chain; the first nonce such an account can use is 1.
+ *
+ * The node's `max` strategy (its default) returns the highest nonce in the
+ * account or the pool plus one and ignores gaps. A transaction that never makes
+ * it into a block - dropped or evicted from the pool, replaced, or partially
+ * broadcast batch - leaves a hole, and every later `max` allocation steps over
+ * it, so the account keeps sending past the hole and it never closes.
+ *
+ * `continuity` returns the first nonce missing between the account nonce and the
+ * pool. Allocating with it fills such a hole instead of extending it, so a new
+ * transfer also repairs the account's queue.
  */
 export async function fetchAccountNextNonce(
-  api: { getAccountNextNonce: (a: Encoded.AccountAddress) => Promise<{ nextNonce: number }> },
+  api: Pick<Node, 'getAccountNextNonce'>,
   address: Encoded.AccountAddress,
+  strategy: AeNextNonceStrategy = 'continuity',
 ): Promise<number> {
-  const { nextNonce } = await api.getAccountNextNonce(address)
+  const { nextNonce } = await api.getAccountNextNonce(address, { strategy })
     .catch((error) => {
       if (!isNotFoundError(error)) {
         throw error;
