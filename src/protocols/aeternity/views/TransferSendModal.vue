@@ -124,7 +124,7 @@ export default defineComponent({
       )
     ));
 
-    // A Next press waiting for the node. Only the form step has one.
+    // A Next press waiting for the node. The form and the review both block it.
     const isNextPending = computed(() => !!(currentRenderedComponent.value as any)?.isSubmitting);
 
     const customPrimaryButtonText = computed(() => {
