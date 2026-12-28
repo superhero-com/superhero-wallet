@@ -577,6 +577,10 @@
       "recipientPlaceholderProtocol": "Enter {name} address",
       "recipientPlaceholderENS": "or ENS name",
       "transactionSpeed": "Transaction speed",
+      "usdcShortfall": "You need {amount} more USDC on Ethereum",
+      "fundSeparately": "Fund your own wallet, keep ETH for gas and return to check the balance before sending. Bitpont is external and may earn fees.",
+      "swapEth": "Swap ETH on Ethereum",
+      "bridgeUsdc": "Bridge USDC from Polygon",
       "transactionWillBeCompleted": "Transaction will be completed in ≈{time}.",
       "payload": "Payload"
     },

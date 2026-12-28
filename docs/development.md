@@ -11,6 +11,12 @@ Open `http://localhost:8080` and select Testnet for local transaction testing. V
 
 ## Run a target
 
+The web build can opt into external Ethereum USDC funding help with `BITPONT_USDC_FUNDING=true`.
+This is off by default and unavailable in review, extension and mobile builds.
+On mainnet, enter a single recipient and more native USDC than the wallet has available.
+After a successful balance read, check the exact shortfall, the external fee disclosure and the two routes.
+The links carry no account or transfer fields. Check that reducing the amount hides the option.
+
 | Target | Command | Where to run it |
 | --- | --- | --- |
 | Hosted web | `npm run build:web` | Serve `dist/web/root` with unknown paths falling back to `index.html`, as the deploy does with `404.html`. For local development, `npm run dev` serves changes directly. |
