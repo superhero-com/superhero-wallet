@@ -4,7 +4,7 @@
  * and only an error blocks the form. The active account is stubbed.
  */
 import { defineComponent, h, ref } from 'vue';
-import { useForm } from 'vee-validate';
+import { defineRule, useForm } from 'vee-validate';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { MemoryAccount } from '@aeternity/aepp-sdk';
 
@@ -117,6 +117,53 @@ function getRecipientMessage(addresses: string[], validationRules: object) {
 }
 
 describe('TransferSendRecipient rules', () => {
+  it('exposes only the current, fully validated single Ethereum recipient', async () => {
+    const owner = '0x5F00d657054991f0cb23Ce9EbAf073133a130762';
+    const other = '0x909C407d6FD235DE14db97e2234fCB71E99d6E1c';
+    const addresses = ref([other]);
+    let release!: () => void;
+    const pending = new Promise<boolean>((resolve) => {
+      release = () => resolve(true);
+    });
+    defineRule('wait_for_recipient', () => pending);
+    const Form = defineComponent({
+      setup() {
+        const { errors } = useForm();
+        return () => h(TransferSendRecipient, {
+          modelValue: addresses.value,
+          errors: errors.value,
+          protocol: PROTOCOLS.ethereum,
+          validationRules: {
+            account_address: [PROTOCOLS.ethereum],
+            address_not_same_as: [owner, PROTOCOLS.ethereum],
+            wait_for_recipient: true,
+          },
+        });
+      },
+    });
+    const wrapper = mount(Form, {
+      global: { plugins: [i18n], stubs: { FormAccountInput: true } },
+    });
+    const current = () => wrapper.findComponent(TransferSendRecipient).vm.validatedRecipient;
+    await flushPromises();
+    expect(current()).toBeUndefined();
+    release();
+    await flushPromises();
+    expect(current()).toBe(other);
+
+    async function change(next: string[]) {
+      addresses.value = next;
+      await flushPromises();
+      return current();
+    }
+
+    expect(await change(['invalid'])).toBeUndefined();
+    expect(await change([owner.toLowerCase()])).toBeUndefined();
+    expect(await change([other, other])).toBeUndefined();
+    expect(await change([])).toBeUndefined();
+    expect(await change([other])).toBe(other);
+  });
+
   it('stops a token transfer to a name', async () => {
     expect(await getRecipientMessage([VAULT, NAME], { token_to_an_address: [true] }))
       .toEqual({ status: 'error', text: tg('validation.tokenToAnAddress') });

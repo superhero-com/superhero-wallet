@@ -10,6 +10,7 @@
   >
     <template #recipient>
       <TransferSendRecipient
+        ref="recipientField"
         v-model="formModel.addresses"
         :max-recipients="10"
         :placeholder="recipientPlaceholderText"
@@ -195,6 +196,7 @@ export default defineComponent({
 
     const shouldUseMaxAmount = ref(false);
     const tokenBalance = ref<BigNumber | null>(null);
+    const recipientField = shallowRef<InstanceType<typeof TransferSendRecipient> | null>(null);
     const fundingBalance = shallowRef<BigNumber | null>(null);
     let readRevision = 0;
     const missingUsdc = computed(() => usdcShortfall({
@@ -204,7 +206,10 @@ export default defineComponent({
       protocol: props.protocol,
       contract: formModel.value.selectedAsset?.contractId,
       decimals: formModel.value.selectedAsset?.decimals,
-      recipients: formModel.value.addresses?.[0] ? formModel.value.addresses.length : 0,
+      // The form model may already have changed while the field is validating.
+      recipients: formModel.value.addresses?.[0]
+        && formModel.value.addresses[0] === recipientField.value?.validatedRecipient
+        ? formModel.value.addresses.length : 0,
       amount: String(formModel.value.amount || ''),
       spendable: fundingBalance.value,
     }));
@@ -363,6 +368,7 @@ export default defineComponent({
 
     return {
       coinSymbol,
+      recipientField,
       missingUsdc,
       ETH_PROTOCOL_NAME,
       ETH_COIN_SYMBOL,
