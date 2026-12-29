@@ -107,6 +107,7 @@ import {
   useCurrencies,
   useNetworks,
   useAccounts,
+  useUi,
 } from '@/composables';
 import { useEthFeeCalculation } from '@/protocols/ethereum/composables/ethFeeCalculation';
 import { useEthTokenBalance } from '@/protocols/ethereum/composables/ethTokenBalance';
@@ -155,6 +156,7 @@ export default defineComponent({
 
     const { t } = useI18n();
     const { activeNetwork } = useNetworks();
+    const { isAppActive } = useUi();
     const { marketData } = useCurrencies();
     const { balance } = useBalances();
     const { activeAccount } = useAccounts();
@@ -200,7 +202,7 @@ export default defineComponent({
     const fundingBalance = shallowRef<BigNumber | null>(null);
     let readRevision = 0;
     const missingUsdc = computed(() => usdcShortfall({
-      enabled: process.env.BITPONT_USDC_FUNDING === 'true',
+      enabled: process.env.BITPONT_USDC_FUNDING === 'true' && isAppActive.value,
       network: activeNetwork.value.type,
       chainId: activeNetwork.value.protocols[props.protocol]?.chainId,
       protocol: props.protocol,
@@ -216,6 +218,8 @@ export default defineComponent({
 
     watch(
       () => [
+        // A swap or bridge in another tab can change the balance mid-read.
+        isAppActive.value,
         activeAccount.value?.address,
         activeNetwork.value.type,
         activeNetwork.value.protocols[props.protocol]?.nodeUrl,

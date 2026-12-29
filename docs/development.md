@@ -15,6 +15,8 @@ The web build can opt into external Ethereum USDC funding help with `BITPONT_USD
 This is off by default and unavailable in review, extension and mobile builds.
 On mainnet, enter a single recipient and more native USDC than the wallet has available.
 After a successful balance read, check the exact shortfall, the external fee disclosure and the two routes.
+Switch to another tab and return. The previous shortfall should stay hidden until the next successful
+balance poll. A read that started before the switch cannot restore the links.
 The links carry no account or transfer fields. Check that reducing the amount hides the option.
 
 | Target | Command | Where to run it |

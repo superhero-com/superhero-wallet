@@ -10,7 +10,7 @@ import '@/protocols/registerAdapters';
 import TransferSendForm from '@/protocols/ethereum/components/TransferSendForm.vue';
 import TransferSendAmount from '@/popup/components/TransferSend/TransferSendAmount.vue';
 import { PROTOCOLS } from '@/constants';
-import { useNetworks } from '@/composables';
+import { useNetworks, useUi } from '@/composables';
 import { ProtocolAdapterFactory } from '@/lib/ProtocolAdapterFactory';
 import { i18n, tg } from '@/popup/plugins/i18n';
 import initVeeValidateRules from '@/popup/plugins/veeValidate';
@@ -169,6 +169,61 @@ describe('EthTransferSendForm - max token amount', () => {
     await flushPromises();
 
     expect(await clickMax(wrapper)).toBe('42.5');
+  });
+
+  it('discards the previous USDC shortfall when the wallet returns from funding', async () => {
+    vi.stubEnv('BITPONT_USDC_FUNDING', 'true');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { isAppActive } = useUi();
+    const previous = isAppActive.value;
+    isAppActive.value = true;
+    try {
+      const usdc = token('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
+      getTokenBalance.mockResolvedValueOnce(new BigNumber(1));
+      const wrapper = mount(TransferSendForm, {
+        props: {
+          protocol: PROTOCOLS.ethereum,
+          transferData: { addresses: [RECIPIENT], amount: '2', selectedAsset: usdc },
+        },
+        global: {
+          plugins: [i18n, router],
+          stubs: {
+            TransferSendRecipient: {
+              data: () => ({ validatedRecipient: RECIPIENT }),
+              render: () => null,
+            },
+            TransferSendAmount: true,
+            TransferSendFormBase: {
+              template: '<div><slot name="recipient" /><slot name="amount" /></div>',
+            },
+          },
+        },
+      });
+      await flushPromises();
+      expect(wrapper.findAll('details a')).toHaveLength(2);
+
+      // A balance read from before the trip must not bring the links back.
+      let finish: (balance: BigNumber) => void;
+      getTokenBalance.mockImplementationOnce(() => new Promise<BigNumber>((resolve) => {
+        finish = resolve;
+      }));
+      await vi.advanceTimersByTimeAsync(5000);
+      isAppActive.value = false;
+      isAppActive.value = true;
+      finish!(new BigNumber(1));
+      await flushPromises();
+      expect(wrapper.find('details').exists()).toBe(false);
+
+      getTokenBalance.mockResolvedValueOnce(new BigNumber(2));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(wrapper.find('details').exists()).toBe(false);
+      getTokenBalance.mockResolvedValueOnce(new BigNumber('1.5'));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(wrapper.findAll('details a')).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+      isAppActive.value = previous;
+    }
   });
 
   it('fills nothing once the node shows the whole balance sent', async () => {
