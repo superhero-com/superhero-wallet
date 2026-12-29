@@ -200,7 +200,21 @@ describe('EthTransferSendForm - max token amount', () => {
         },
       });
       await flushPromises();
-      expect(wrapper.findAll('details a')).toHaveLength(2);
+      const funding = wrapper.get('details');
+      expect(funding.attributes('open')).toBeUndefined();
+      expect(funding.text()).toContain('0.40%');
+      expect(funding.text()).toContain('Binance-Peg USDT');
+      expect(funding.text()).toContain('BNB Smart Chain');
+      const links = funding.findAll('a');
+      expect(links.map((link) => link.attributes('href'))).toEqual([
+        'https://www.bitpont.com/swap/ethereum/eth/usdc/#swap-workspace',
+        'https://www.bitpont.com/bridge/polygon/usdc/ethereum/usdc/#bridgeTicket',
+        'https://www.bitpont.com/bridge/evm-56/usdt/ethereum/usdc/#bridgeTicket',
+      ]);
+      links.forEach((link) => {
+        expect(link.attributes('target')).toBe('_blank');
+        expect(link.attributes('rel')).toBe('noopener noreferrer');
+      });
 
       // A balance read from before the trip must not bring the links back.
       let finish: (balance: BigNumber) => void;
@@ -219,7 +233,7 @@ describe('EthTransferSendForm - max token amount', () => {
       expect(wrapper.find('details').exists()).toBe(false);
       getTokenBalance.mockResolvedValueOnce(new BigNumber('1.5'));
       await vi.advanceTimersByTimeAsync(5000);
-      expect(wrapper.findAll('details a')).toHaveLength(2);
+      expect(wrapper.findAll('details a')).toHaveLength(3);
     } finally {
       vi.unstubAllEnvs();
       isAppActive.value = previous;

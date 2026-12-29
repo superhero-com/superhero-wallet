@@ -61,6 +61,13 @@
             rel="noopener noreferrer"
           >{{ $t('modals.send.bridgeUsdc') }}</a>
         </p>
+        <p>
+          <a
+            href="https://www.bitpont.com/bridge/evm-56/usdt/ethereum/usdc/#bridgeTicket"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ $t('modals.send.bridgeBnbUsdt') }}</a>
+        </p>
       </details>
     </template>
 
