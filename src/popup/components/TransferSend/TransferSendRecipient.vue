@@ -104,9 +104,14 @@ export default defineComponent({
         address_not_same_as: addressNotSameAs,
       };
     });
-    const { value: fieldValue, handleBlur } = useField('addresses', rules, {
+    const { value: fieldValue, handleBlur, meta } = useField<string[]>('addresses', rules, {
       bails: false, // TODO: validate all rules and show them all instead of the first
     });
+
+    const validatedRecipient = computed(() => (
+      meta.validated && !meta.pending && meta.valid && !props.errors.addresses
+      && fieldValue.value?.length === 1 ? fieldValue.value[0] : undefined
+    ));
 
     const { getTippingUrlStatus } = useAeTippingUrls({ ensureFetchedOnInit: isAe.value });
 
@@ -166,6 +171,7 @@ export default defineComponent({
       urlStatus,
       activeAccount,
       addressMessage,
+      validatedRecipient,
       handleBlur,
       showRecipientHelp,
       selectFromAddressBook,

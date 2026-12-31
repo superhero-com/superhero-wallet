@@ -10,6 +10,7 @@
   >
     <template #recipient>
       <TransferSendRecipient
+        ref="recipientField"
         v-model="formModel.addresses"
         :max-recipients="10"
         :placeholder="recipientPlaceholderText"
@@ -43,6 +44,31 @@
           />
         </template>
       </TransferSendAmount>
+      <details v-if="missingUsdc">
+        <summary>{{ $t('modals.send.usdcShortfall', { amount: missingUsdc }) }}</summary>
+        <p>{{ $t('modals.send.fundSeparately') }}</p>
+        <p>
+          <a
+            href="https://www.bitpont.com/swap/ethereum/eth/usdc/#swap-workspace"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ $t('modals.send.swapEth') }}</a>
+        </p>
+        <p>
+          <a
+            href="https://www.bitpont.com/bridge/polygon/usdc/ethereum/usdc/#bridgeTicket"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ $t('modals.send.bridgeUsdc') }}</a>
+        </p>
+        <p>
+          <a
+            href="https://www.bitpont.com/bridge/evm-56/usdt/ethereum/usdc/#bridgeTicket"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ $t('modals.send.bridgeBnbUsdt') }}</a>
+        </p>
+      </details>
     </template>
 
     <template #extra>
@@ -70,6 +96,7 @@ import {
   onUnmounted,
   PropType,
   ref,
+  shallowRef,
   watch,
 } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -87,9 +114,11 @@ import {
   useCurrencies,
   useNetworks,
   useAccounts,
+  useUi,
 } from '@/composables';
 import { useEthFeeCalculation } from '@/protocols/ethereum/composables/ethFeeCalculation';
 import { useEthTokenBalance } from '@/protocols/ethereum/composables/ethTokenBalance';
+import { usdcShortfall } from '@/protocols/ethereum/helpers/usdcFunding';
 import { useTransferSendForm } from '@/composables/transferSendForm';
 import { useCoinMaxAmount } from '@/composables/coinMaxAmount';
 import { NETWORK_TYPE_TESTNET, PROTOCOLS } from '@/constants';
@@ -134,6 +163,7 @@ export default defineComponent({
 
     const { t } = useI18n();
     const { activeNetwork } = useNetworks();
+    const { isAppActive } = useUi();
     const { marketData } = useCurrencies();
     const { balance } = useBalances();
     const { activeAccount } = useAccounts();
@@ -175,6 +205,41 @@ export default defineComponent({
 
     const shouldUseMaxAmount = ref(false);
     const tokenBalance = ref<BigNumber | null>(null);
+    const recipientField = shallowRef<InstanceType<typeof TransferSendRecipient> | null>(null);
+    const fundingBalance = shallowRef<BigNumber | null>(null);
+    let readRevision = 0;
+    const missingUsdc = computed(() => usdcShortfall({
+      enabled: process.env.BITPONT_USDC_FUNDING === 'true' && isAppActive.value,
+      network: activeNetwork.value.type,
+      chainId: activeNetwork.value.protocols[props.protocol]?.chainId,
+      protocol: props.protocol,
+      contract: formModel.value.selectedAsset?.contractId,
+      decimals: formModel.value.selectedAsset?.decimals,
+      // The form model may already have changed while the field is validating.
+      recipients: formModel.value.addresses?.[0]
+        && formModel.value.addresses[0] === recipientField.value?.validatedRecipient
+        ? formModel.value.addresses.length : 0,
+      amount: String(formModel.value.amount || ''),
+      spendable: fundingBalance.value,
+    }));
+
+    watch(
+      () => [
+        // A swap or bridge in another tab can change the balance mid-read.
+        isAppActive.value,
+        activeAccount.value?.address,
+        activeNetwork.value.type,
+        activeNetwork.value.protocols[props.protocol]?.nodeUrl,
+        activeNetwork.value.protocols[props.protocol]?.chainId,
+        props.protocol,
+        formModel.value.selectedAsset?.contractId,
+      ],
+      () => {
+        readRevision += 1;
+        fundingBalance.value = null;
+      },
+      { flush: 'sync' },
+    );
 
     const { max } = useCoinMaxAmount({ formModel, fee: maxFee, tokenBalance });
 
@@ -239,6 +304,8 @@ export default defineComponent({
     }
 
     async function updateTokenBalance() {
+      readRevision += 1;
+      const revision = readRevision;
       const contractId = formModel.value.selectedAsset?.contractId;
       const owner = activeAccount.value?.address;
       if (!contractId || isEvmContract(contractId) || !owner) {
@@ -247,10 +314,12 @@ export default defineComponent({
       const { nodeUrl } = activeNetwork.value.protocols[props.protocol];
       try {
         const nodeTokenBalance = await getSpendableTokenBalance(contractId, owner, nodeUrl);
+        if (revision === readRevision) fundingBalance.value = nodeTokenBalance;
         if (formModel.value.selectedAsset?.contractId === contractId) {
           tokenBalance.value = nodeTokenBalance;
         }
       } catch {
+        if (revision === readRevision) fundingBalance.value = null;
         // Max keeps the balance it had
       }
     }
@@ -310,6 +379,8 @@ export default defineComponent({
 
     return {
       coinSymbol,
+      recipientField,
+      missingUsdc,
       ETH_PROTOCOL_NAME,
       ETH_COIN_SYMBOL,
       PROTOCOLS,

@@ -55,6 +55,9 @@ export function getDefine(opts: {
     'process.env.IS_EXTENSION': JSON.stringify(platform === 'extension' && !RUNNING_IN_TESTS),
     'process.env.RUNNING_IN_TESTS': JSON.stringify(RUNNING_IN_TESTS),
     'process.env.UNFINISHED_FEATURES': JSON.stringify(UNFINISHED_FEATURES),
+    'process.env.BITPONT_USDC_FUNDING': JSON.stringify(
+      platform === 'web' && !reviewBuild && env.BITPONT_USDC_FUNDING === 'true' ? 'true' : 'false',
+    ),
     'process.env.COMMIT_HASH': JSON.stringify(commitHash),
     'process.env.SDK_VERSION': JSON.stringify(sdkVersion),
     'process.env.NETWORK': JSON.stringify(stable(env.NETWORK)),

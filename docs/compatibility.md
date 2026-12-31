@@ -17,6 +17,8 @@ Use the first table to choose a chain, then the second to choose how a dApp reac
 
 The EVM provider handles transaction requests, personal signatures and EIP-712 typed-data v4 signatures. WalletConnect offers the `eip155` namespace and needs an account for the requested protocol. A payment link can open a prefilled transfer form for user review even where a chain has no dApp signing interface. [RPC handler](../src/protocols/evm/libs/EvmRpcMethodsHandler.ts) · [WalletConnect](../src/composables/walletConnect.ts) · [Payment links](../src/lib/RouteQueryActionsController.ts)
 
+The [optional web funding prompt](development.md#run-a-target) applies only to a single-recipient native USDC transfer on Ethereum mainnet. For example, with 0.499999 USDC available, entering `.5` or `0.5` shows a shortfall of 0.000001 USDC. The optional routes convert ETH on Ethereum, USDC on Polygon or Binance-Peg USDT on BNB Smart Chain to USDC on Ethereum. Funding is a separate action. The existing provider permissions and network support are unchanged.
+
 ## Connection by platform
 
 | Where the dApp runs | æternity | EVM chains |
