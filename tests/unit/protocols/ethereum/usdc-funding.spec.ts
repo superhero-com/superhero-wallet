@@ -22,6 +22,14 @@ describe('USDC transfer funding', () => {
     expect(usdcShortfall({ ...context, spendable: new BigNumber(0) })).toBe('2.000001');
   });
 
+  it('accepts a fractional amount without a leading zero', () => {
+    const send = { ...context, spendable: new BigNumber('0.499999') };
+    expect(usdcShortfall({ ...send, amount: '.5' })).toBe('0.000001');
+    expect(usdcShortfall({ ...send, amount: '.499999' })).toBeNull();
+    expect(usdcShortfall({ ...send, amount: '.5000001' })).toBeNull();
+    expect(usdcShortfall({ ...send, amount: '.' })).toBeNull();
+  });
+
   it.each([
     { enabled: false },
     { network: 'testnet' },
